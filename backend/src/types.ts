@@ -2,6 +2,28 @@ export interface Env {
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  DOCUMENT_SIGNING_SECRET?: string;
+  LEASE_DOCS?: R2Bucket;
+}
+
+export type DocumentSlotKey =
+  | 'agreement'
+  | 'aadhaar'
+  | 'pan'
+  | 'trade_license'
+  | 'previous_agreement'
+  | 'misc';
+
+export interface LeaseDocument {
+  slot: DocumentSlotKey;
+  label: string;
+  fileName: string;
+  key: string;
+  size?: number;
+  contentType?: string;
+  storage?: 'r2' | 'supabase' | 'local';
+  url?: string;
+  uploadedAt?: string;
 }
 
 export type UserRole = 'landlord' | 'tenant';
@@ -45,6 +67,7 @@ export interface Lease {
   manual_status?: string | null;
   document_name?: string | null;
   document_url?: string | null;
+  documents?: LeaseDocument[] | null;
   created_at?: string;
   updated_at?: string;
   // Computed fields

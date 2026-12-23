@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { Env, Lease } from '../types';
+import { Env, Lease, LeaseDocument } from '../types';
 import { getSupabaseClient } from '../db/supabase';
 import { enrichLease } from '../utils/leaseCalc';
 import { authMiddleware, AuthContext } from '../middleware/auth';
@@ -117,7 +117,8 @@ leasesRoute.post('/', async (c) => {
       due_day,
       manual_status,
       document_name,
-      document_url
+      document_url,
+      documents
     } = body;
 
     if (!property_id || !shop_name || !tenant_name || !tenant_address || !start_date || !end_date) {
@@ -158,6 +159,9 @@ leasesRoute.post('/', async (c) => {
     const incAmount = Number(annual_increment_amount || 0);
     const incPercent = Number(annual_increment_percent || 0);
 
+    const normalizedDocs: LeaseDocument[] = Array.isArray(documents) ? documents.slice(0, 6) : [];
+    const primaryDoc = normalizedDocs.find((d) => d.slot === 'agreement') || normalizedDocs[0] || null;
+
     const insertPayload: any = {
       property_id,
       shop_name: shop_name.trim(),
@@ -174,8 +178,9 @@ leasesRoute.post('/', async (c) => {
       annual_increment_amount: incAmount,
       due_day: Number(due_day || 5),
       manual_status: manual_status || null,
-      document_name: document_name || null,
-      document_url: document_url || null
+      document_name: primaryDoc ? primaryDoc.fileName : (document_name || null),
+      document_url: primaryDoc ? (primaryDoc.key || primaryDoc.url || null) : (document_url || null),
+      documents: normalizedDocs
     };
 
     let { data, error } = await supabase
@@ -184,16 +189,21 @@ leasesRoute.post('/', async (c) => {
       .select('*, property:properties(id, name, address)')
       .single();
 
-    // Graceful fallback if columns have not yet been migrated in Supabase
-    if (error && (error.code === '42703' || error.message.includes('annual_increment_'))) {
-      delete insertPayload.annual_increment_type;
-      delete insertPayload.annual_increment_amount;
+    // Graceful fallback if optional columns have not yet been migrated in Supabase
+    if (error && (error.code === '42703' || error.message.includes('annual_increment_') || error.message.includes('documents'))) {
+      if (error.message.includes('annual_increment_')) {
+        delete insertPayload.annual_increment_type;
+        delete insertPayload.annual_increment_amount;
+      }
+      if (error.message.includes('documents')) {
+        delete insertPayload.documents;
+      }
       const retry = await supabase
         .from('leases')
         .insert([insertPayload])
         .select('*, property:properties(id, name, address)')
         .single();
-      data = retry.data ? { ...retry.data, annual_increment_type: incType, annual_increment_amount: incAmount } : null;
+      data = retry.data ? { ...retry.data, annual_increment_type: incType, annual_increment_amount: incAmount, documents: normalizedDocs } : null;
       error = retry.error;
     }
 
@@ -229,7 +239,8 @@ leasesRoute.put('/:id', async (c) => {
       due_day,
       manual_status,
       document_name,
-      document_url
+      document_url,
+      documents
     } = body;
 
     if (start_date && end_date && new Date(end_date) <= new Date(start_date)) {
@@ -241,7 +252,7 @@ leasesRoute.put('/:id', async (c) => {
     // Verify existing lease belongs to landlord
     const { data: existingLease } = await supabase
       .from('leases')
-      .select('id, property_id, property:properties(landlord_id)')
+      .select('id, property_id, documents, document_url, property:properties(landlord_id)')
       .eq('id', id)
       .single();
 
@@ -277,6 +288,12 @@ leasesRoute.put('/:id', async (c) => {
       }
     }
 
+    const hasDocsUpdate = Array.isArray(documents);
+    const normalizedDocs: LeaseDocument[] = hasDocsUpdate ? documents.slice(0, 6) : [];
+    const primaryDoc = hasDocsUpdate
+      ? (normalizedDocs.find((d) => d.slot === 'agreement') || normalizedDocs[0] || null)
+      : null;
+
     const updatePayload: any = {
       ...(property_id && { property_id }),
       ...(shop_name && { shop_name: shop_name.trim() }),
@@ -293,8 +310,16 @@ leasesRoute.put('/:id', async (c) => {
       ...(annual_increment_amount !== undefined && { annual_increment_amount: Number(annual_increment_amount) }),
       ...(due_day !== undefined && { due_day: Number(due_day) }),
       manual_status: manual_status || null,
-      ...(document_name !== undefined && { document_name: document_name || null }),
-      ...(document_url !== undefined && { document_url: document_url || null })
+      ...(hasDocsUpdate
+        ? {
+            documents: normalizedDocs,
+            document_name: primaryDoc ? primaryDoc.fileName : null,
+            document_url: primaryDoc ? (primaryDoc.key || primaryDoc.url || null) : null
+          }
+        : {
+            ...(document_name !== undefined && { document_name: document_name || null }),
+            ...(document_url !== undefined && { document_url: document_url || null })
+          })
     };
 
     let { data, error } = await supabase
@@ -304,21 +329,41 @@ leasesRoute.put('/:id', async (c) => {
       .select('*, property:properties(id, name, address)')
       .single();
 
-    if (error && (error.code === '42703' || error.message.includes('annual_increment_'))) {
-      delete updatePayload.annual_increment_type;
-      delete updatePayload.annual_increment_amount;
+    if (error && (error.code === '42703' || error.message.includes('annual_increment_') || error.message.includes('documents'))) {
+      if (error.message.includes('annual_increment_')) {
+        delete updatePayload.annual_increment_type;
+        delete updatePayload.annual_increment_amount;
+      }
+      if (error.message.includes('documents')) {
+        delete updatePayload.documents;
+      }
       const retry = await supabase
         .from('leases')
         .update(updatePayload)
         .eq('id', id)
         .select('*, property:properties(id, name, address)')
         .single();
-      data = retry.data ? { ...retry.data, annual_increment_type, annual_increment_amount } : null;
+      data = retry.data ? { ...retry.data, annual_increment_type, annual_increment_amount, ...(hasDocsUpdate ? { documents: normalizedDocs } : {}) } : null;
       error = retry.error;
     }
 
     if (error) {
       return c.json({ success: false, error: error.message }, 500);
+    }
+
+    // Delete any R2 objects that were removed during this update
+    if (hasDocsUpdate && c.env.LEASE_DOCS) {
+      const oldDocs: LeaseDocument[] = Array.isArray((existingLease as any).documents) ? (existingLease as any).documents : [];
+      const newKeys = new Set(normalizedDocs.map((d) => d.key).filter(Boolean));
+      for (const oldDoc of oldDocs) {
+        if (oldDoc?.key && oldDoc.key.startsWith(`${user.id}/`) && !newKeys.has(oldDoc.key)) {
+          try {
+            await c.env.LEASE_DOCS.delete(oldDoc.key);
+          } catch (delErr) {
+            console.warn('Orphan R2 cleanup warning:', delErr);
+          }
+        }
+      }
     }
 
     return c.json({ success: true, data: enrichLease(data) });
@@ -337,12 +382,34 @@ leasesRoute.delete('/:id', async (c) => {
     // Verify ownership before deleting
     const { data: existingLease } = await supabase
       .from('leases')
-      .select('id, property_id, property:properties(landlord_id)')
+      .select('id, property_id, documents, document_url, property:properties(landlord_id)')
       .eq('id', id)
       .single();
 
     if (!existingLease || (existingLease.property as any)?.landlord_id !== user.id) {
       return c.json({ success: false, error: 'Lease not found or access denied' }, 403);
+    }
+
+    // Delete all attached R2 documents belonging to this landlord before removing lease row
+    if (c.env.LEASE_DOCS) {
+      const keysToDelete = new Set<string>();
+      const docs: LeaseDocument[] = Array.isArray((existingLease as any).documents) ? (existingLease as any).documents : [];
+      for (const d of docs) {
+        if (d?.key && d.key.startsWith(`${user.id}/`)) {
+          keysToDelete.add(d.key);
+        }
+      }
+      const legacyUrl = (existingLease as any).document_url;
+      if (typeof legacyUrl === 'string' && legacyUrl.startsWith(`${user.id}/`)) {
+        keysToDelete.add(legacyUrl);
+      }
+      for (const key of keysToDelete) {
+        try {
+          await c.env.LEASE_DOCS.delete(key);
+        } catch (delErr) {
+          console.warn('Lease delete R2 cleanup warning:', delErr);
+        }
+      }
     }
 
     const { error } = await supabase

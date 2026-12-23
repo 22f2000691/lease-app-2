@@ -280,25 +280,38 @@ function formatIncrement(lease: any): string {
   return `+${lease.annual_increment_percent || 0}%/yr`;
 }
 
-function openAgreement() {
-  const url = data.value?.lease?.document_url;
-  const name = data.value?.lease?.document_name;
-  if (url) {
-    if (url.startsWith('data:')) {
+async function openAgreement() {
+  const lease = data.value?.lease;
+  if (!lease) return;
+  const name = lease.document_name;
+  const rawUrl = lease.document_url || '';
+
+  const docs = Array.isArray(lease.documents) ? lease.documents : [];
+  const agreementDoc = docs.find((d) => d.slot === 'agreement') || docs[0];
+  const target = agreementDoc || (rawUrl ? { key: rawUrl, url: rawUrl } : null);
+
+  if (!target) {
+    alert(`Attached document: "${name}". Contact your landlord for a physical/cloud copy.`);
+    return;
+  }
+
+  try {
+    const viewUrl = await ApiClient.getDocumentViewUrl(target);
+    if (viewUrl.startsWith('data:')) {
       const win = window.open();
       if (win) {
-        win.document.write(`<iframe src="${url}" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>`);
+        win.document.write(`<iframe src="${viewUrl}" frameborder="0" style="border:0;width:100%;height:100%;" allowfullscreen></iframe>`);
       } else {
         const a = document.createElement('a');
-        a.href = url;
+        a.href = viewUrl;
         a.download = name || 'lease-agreement';
         a.click();
       }
     } else {
-      window.open(url, '_blank');
+      window.open(viewUrl, '_blank', 'noopener,noreferrer');
     }
-  } else {
-    alert(`Attached document: "${name}". Contact your landlord for a physical/cloud copy.`);
+  } catch (err: any) {
+    alert(err.message || 'Could not open agreement document');
   }
 }
 </script>

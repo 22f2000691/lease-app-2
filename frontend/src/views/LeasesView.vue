@@ -94,12 +94,14 @@
               </td>
               <td>
                 <button
-                  v-if="l.document_name"
+                  v-if="getLeaseDocs(l).length > 0"
                   class="btn btn-sm btn-light doc-btn"
-                  @click="openDoc(l)"
+                  @click="openDocsModal(l)"
                 >
                   <FileText :size="13" />
-                  <span class="doc-text">{{ l.document_name }}</span>
+                  <span class="doc-text">
+                    {{ getLeaseDocs(l).length === 1 ? getLeaseDocs(l)[0].fileName : `${getLeaseDocs(l).length} / 6 Docs` }}
+                  </span>
                 </button>
                 <span v-else class="text-muted">-</span>
               </td>
@@ -165,11 +167,13 @@
               </a>
             </div>
 
-            <div v-if="l.document_name" class="mlc-info-row">
-              <span class="mlc-label">Document:</span>
-              <button class="btn btn-sm btn-light doc-btn" @click="openDoc(l)">
+            <div v-if="getLeaseDocs(l).length > 0" class="mlc-info-row">
+              <span class="mlc-label">Documents:</span>
+              <button class="btn btn-sm btn-light doc-btn" @click="openDocsModal(l)">
                 <FileText :size="13" />
-                <span class="doc-text">{{ l.document_name }}</span>
+                <span class="doc-text">
+                  {{ getLeaseDocs(l).length === 1 ? getLeaseDocs(l)[0].fileName : `${getLeaseDocs(l).length} / 6 Docs` }}
+                </span>
               </button>
             </div>
           </div>
@@ -191,23 +195,62 @@
         </div>
       </div>
     </div>
+
+    <!-- Multi-Document Quick Viewer Modal -->
+    <Modal
+      :is-open="!!viewingDocsLease"
+      :title="viewingDocsLease ? `${viewingDocsLease.tenant_name} — Documents` : 'Documents'"
+      :subtitle="viewingDocsLease ? `${viewingDocsLease.property?.name || ''} • ${viewingDocsLease.shop_name}` : ''"
+      max-width="560px"
+      @close="viewingDocsLease = null"
+    >
+      <div v-if="viewingDocsLease" class="quick-docs-list">
+        <div v-for="doc in getLeaseDocs(viewingDocsLease)" :key="doc.slot + doc.key" class="quick-doc-item">
+          <div class="qd-info">
+            <span class="qd-label">{{ doc.label }}</span>
+            <strong class="qd-name">{{ doc.fileName }}</strong>
+            <small v-if="doc.size" class="qd-size">{{ formatBytes(doc.size) }}</small>
+          </div>
+          <button class="btn btn-sm btn-outline-primary" @click="viewSingleDoc(doc)">
+            <ExternalLink :size="13" />
+            <span>Open</span>
+          </button>
+        </div>
+      </div>
+      <template #footer>
+        <button class="btn btn-light" @click="viewingDocsLease = null">Close</button>
+        <button
+          v-if="viewingDocsLease"
+          class="btn btn-primary"
+          @click="editFromDocsModal"
+        >
+          Manage / Upload Docs
+        </button>
+      </template>
+    </Modal>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { ref, onMounted } from 'vue';
 import { useLeaseStore } from '../stores/leaseStore';
+import { ApiClient } from '../api/client';
+import { Lease, LeaseDocument } from '../types';
 import { formatMoney, formatDate } from '../utils/formatters';
+import { formatBytes } from '../utils/imageCompress';
+import Modal from '../components/Modal.vue';
 import {
   Plus,
   Search,
   Phone,
   FileText,
   Edit3,
-  Trash2
+  Trash2,
+  ExternalLink
 } from 'lucide-vue-next';
 
 const store = useLeaseStore();
+const viewingDocsLease = ref<Lease | null>(null);
 
 onMounted(async () => {
   await store.loadProperties();
@@ -231,24 +274,57 @@ function formatIncrement(lease: any): string {
   return `+${lease.annual_increment_percent || 0}% / yr`;
 }
 
-function openDoc(lease: any) {
-  if (lease.document_url) {
-    if (lease.document_url.startsWith('data:')) {
+function getLeaseDocs(lease: Lease): LeaseDocument[] {
+  if (Array.isArray(lease.documents) && lease.documents.length > 0) {
+    return lease.documents;
+  }
+  if (lease.document_name && lease.document_url) {
+    return [{
+      slot: 'agreement',
+      label: 'Agreement PDF',
+      fileName: lease.document_name,
+      key: lease.document_url,
+      url: lease.document_url
+    }];
+  }
+  return [];
+}
+
+function openDocsModal(lease: Lease) {
+  const docs = getLeaseDocs(lease);
+  if (docs.length === 1) {
+    viewSingleDoc(docs[0]);
+  } else {
+    viewingDocsLease.value = lease;
+  }
+}
+
+async function viewSingleDoc(doc: LeaseDocument) {
+  try {
+    const viewUrl = await ApiClient.getDocumentViewUrl(doc);
+    if (viewUrl.startsWith('data:')) {
       const win = window.open();
       if (win) {
-        win.document.write(`<iframe src="${lease.document_url}" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>`);
+        win.document.write(`<iframe src="${viewUrl}" frameborder="0" style="border:0;width:100%;height:100%;" allowfullscreen></iframe>`);
       } else {
         const a = document.createElement('a');
-        a.href = lease.document_url;
-        a.download = lease.document_name || 'lease-document';
+        a.href = viewUrl;
+        a.download = doc.fileName || 'lease-document';
         a.click();
       }
     } else {
-      window.open(lease.document_url, '_blank');
+      window.open(viewUrl, '_blank', 'noopener,noreferrer');
     }
-  } else {
-    alert(`Document "${lease.document_name}" is attached to this record.`);
+  } catch (err: any) {
+    alert(err.message || 'Could not open document');
   }
+}
+
+function editFromDocsModal() {
+  if (!viewingDocsLease.value) return;
+  const target = viewingDocsLease.value;
+  viewingDocsLease.value = null;
+  store.openEditLease(target);
 }
 </script>
 
@@ -422,6 +498,51 @@ function openDoc(lease: any) {
 .empty-state {
   text-align: center;
   padding: 40px 16px;
+  color: var(--text-muted);
+}
+
+.quick-docs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.quick-doc-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+}
+
+.qd-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.qd-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--primary);
+}
+
+.qd-name {
+  font-size: 13px;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qd-size {
+  font-size: 11px;
   color: var(--text-muted);
 }
 

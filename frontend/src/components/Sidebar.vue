@@ -44,6 +44,12 @@
           <span class="nav-label-mobile">Renewals</span>
           <span v-if="renewalsCount > 0" class="nav-pill alert-pill">{{ renewalsCount }}</span>
         </router-link>
+
+        <router-link to="/backup" class="nav-item" active-class="active">
+          <HardDrive :size="18" />
+          <span class="nav-label-desktop">Backup & Storage</span>
+          <span class="nav-label-mobile">Backup</span>
+        </router-link>
       </template>
 
       <!-- Tenant Navigation -->
@@ -103,6 +109,7 @@ import {
   FileText,
   IndianRupee,
   ClockAlert,
+  HardDrive,
   Store,
   LogOut
 } from 'lucide-vue-next';
@@ -393,20 +400,26 @@ function handleLogout() {
   }
   .nav-menu {
     flex-direction: row;
-    justify-content: space-around;
+    justify-content: flex-start;
     align-items: center;
     width: 100%;
     gap: 2px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .nav-menu::-webkit-scrollbar {
+    display: none;
   }
   .nav-item {
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 3px;
-    padding: 6px 2px;
+    padding: 6px 6px;
     font-size: 10px;
-    flex: 1;
-    min-width: 0;
+    flex: 1 0 54px;
+    min-width: 54px;
     border-radius: var(--radius-sm);
   }
   .nav-item span {

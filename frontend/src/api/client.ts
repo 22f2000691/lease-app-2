@@ -1,4 +1,4 @@
-import { Property, Lease, RentRecord, DashboardSummary, UserProfile, TenantDashboardData } from '../types';
+import { Property, Lease, LeaseDocument, DocumentSlotKey, RentRecord, DashboardSummary, UserProfile, TenantDashboardData } from '../types';
 import { INITIAL_PROPERTIES, INITIAL_LEASES, INITIAL_RENTS, DEMO_LANDLORD, DEMO_TENANT } from './mockData';
 import {
   calculateCurrentRent,
@@ -686,11 +686,19 @@ export const ApiClient = {
     };
   },
 
-  // ================= DOCUMENT STORAGE =================
-  async uploadDocument(file: File): Promise<{ fileName: string; url: string }> {
+  // ================= DOCUMENT STORAGE (Cloudflare R2 Private) =================
+  async uploadDocument(
+    file: File,
+    slot: DocumentSlotKey = 'agreement',
+    replaceKey?: string
+  ): Promise<LeaseDocument> {
     if (currentMode === 'live') {
       const formData = new FormData();
       formData.append('file', file);
+      formData.append('slot', slot);
+      if (replaceKey) {
+        formData.append('replaceKey', replaceKey);
+      }
 
       const token = localStorage.getItem('leaseTracker_token');
       const headers: Record<string, string> = {};
@@ -715,12 +723,147 @@ export const ApiClient = {
       const reader = new FileReader();
       reader.onload = () => {
         resolve({
+          slot,
+          label: slot,
           fileName: file.name,
-          url: reader.result as string
+          key: `mock-${Date.now()}-${slot}-${file.name}`,
+          size: file.size,
+          contentType: file.type,
+          storage: 'local',
+          url: reader.result as string,
+          uploadedAt: new Date().toISOString()
         });
       };
       reader.onerror = () => reject(new Error('Failed to read file locally'));
       reader.readAsDataURL(file);
     });
+  },
+
+  async getDocumentViewUrl(doc: { key?: string; url?: string }): Promise<string> {
+    const rawTarget = doc.url || doc.key || '';
+    if (!rawTarget) throw new Error('Document reference missing');
+    if (rawTarget.startsWith('data:') || /^https?:\/\//i.test(rawTarget)) {
+      return rawTarget;
+    }
+
+    if (currentMode === 'live') {
+      const key = doc.key || rawTarget;
+      const res = await fetch(getApiUrl(`/api/upload/view-url?key=${encodeURIComponent(key)}`), {
+        headers: getAuthHeaders()
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Could not open document');
+      return json.data.url;
+    }
+
+    return rawTarget;
+  },
+
+  async deleteDocument(key: string): Promise<void> {
+    if (!key || currentMode !== 'live') return;
+    if (/^https?:\/\//i.test(key) || key.startsWith('data:') || key.startsWith('mock-')) return;
+    const res = await fetch(getApiUrl(`/api/upload?key=${encodeURIComponent(key)}`), {
+      method: 'DELETE',
+      headers: getAuthHeaders()
+    });
+    const json = await res.json();
+    if (!json.success) throw new Error(json.error || 'Failed to delete document');
+  },
+
+  async getStorageUsage(): Promise<{
+    storage: 'r2' | 'supabase' | 'local';
+    usedBytes: number;
+    fileCount: number;
+    softCapBytes: number;
+    freeTierBytes: number;
+  }> {
+    if (currentMode === 'live') {
+      const res = await fetch(getApiUrl('/api/upload/usage'), {
+        headers: getAuthHeaders()
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Failed to load storage usage');
+      return json.data;
+    }
+    return {
+      storage: 'local',
+      usedBytes: 0,
+      fileCount: 0,
+      softCapBytes: 2 * 1024 * 1024 * 1024,
+      freeTierBytes: 10 * 1024 * 1024 * 1024
+    };
+  },
+
+  // ================= BACKUP & RESTORE =================
+  async exportBackup(): Promise<any> {
+    if (currentMode === 'live') {
+      const res = await fetch(getApiUrl('/api/backup/export'), {
+        headers: getAuthHeaders()
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Failed to export backup');
+      return json.data;
+    }
+
+    const properties = localMock.getProperties();
+    const leases = localMock.getLeases();
+    const rent_records = localMock.getRents();
+    return {
+      app: 'LeaseTracker',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      landlordEmail: 'demo@leasetracker.local',
+      counts: {
+        properties: properties.length,
+        leases: leases.length,
+        rent_records: rent_records.length
+      },
+      properties,
+      leases,
+      rent_records
+    };
+  },
+
+  async restoreBackup(payload: any): Promise<{
+    message: string;
+    data: { propertiesRestored: number; leasesRestored: number; rentRecordsRestored: number; skipped: number };
+  }> {
+    if (currentMode === 'live') {
+      const res = await fetch(getApiUrl('/api/backup/restore'), {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Failed to restore backup');
+      return { message: json.message, data: json.data };
+    }
+
+    if (!payload || payload.app !== 'LeaseTracker') {
+      throw new Error('Invalid backup file format. Expected a LeaseTracker JSON backup.');
+    }
+
+    const propMap = new Map(localMock.getProperties().map(p => [p.id, p]));
+    for (const p of (payload.properties || [])) propMap.set(p.id, p);
+    localMock.saveProperties(Array.from(propMap.values()));
+
+    const leaseMap = new Map(localMock.getLeases().map(l => [l.id, l]));
+    for (const l of (payload.leases || [])) leaseMap.set(l.id, l);
+    localMock.saveLeases(Array.from(leaseMap.values()));
+
+    const rentMap = new Map(localMock.getRents().map(r => [r.id, r]));
+    for (const r of (payload.rent_records || [])) rentMap.set(r.id, r);
+    localMock.saveRents(Array.from(rentMap.values()));
+
+    const data = {
+      propertiesRestored: (payload.properties || []).length,
+      leasesRestored: (payload.leases || []).length,
+      rentRecordsRestored: (payload.rent_records || []).length,
+      skipped: 0
+    };
+    return {
+      message: `Restored ${data.propertiesRestored} properties, ${data.leasesRestored} leases, and ${data.rentRecordsRestored} rent records (Demo Mode).`,
+      data
+    };
   }
 };

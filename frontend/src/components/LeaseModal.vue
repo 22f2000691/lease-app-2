@@ -197,54 +197,114 @@
         </select>
       </div>
 
-      <!-- File Attachment -->
-      <div class="form-group full-width">
-        <label for="documentFile">Upload Agreement / Tenant KYC Document</label>
-        <div class="file-upload-box">
-          <input
-            id="documentFile"
-            type="file"
-            accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
-            :disabled="isUploading"
-            @change="handleFileChange"
-          />
-
-          <div v-if="isUploading" class="upload-indicator">
-            <Loader2 :size="15" class="spin" />
-            <span>Uploading to Supabase Storage...</span>
+      <!-- 6-Slot Document Vault (Private Cloudflare R2) -->
+      <div class="form-group full-width docs-section">
+        <div class="docs-section-header">
+          <div>
+            <label class="increment-main-label" style="margin-bottom: 2px;">
+              Tenant & Lease Documents ({{ uploadedDocsCount }} / 6)
+            </label>
+            <small class="hint-text">
+              Stored privately in Cloudflare R2. Images are auto-compressed; max 5 MB per file.
+            </small>
           </div>
+          <span class="docs-security-badge">🔒 Private • Signed Links</span>
+        </div>
 
-          <div v-else-if="fileName" class="selected-file-chip">
-            <Paperclip :size="14" />
-            <span class="file-name-text">{{ fileName }}</span>
-            <a
-              v-if="fileUrl"
-              :href="fileUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="view-link-btn"
-              title="Open uploaded file in new tab"
-            >
-              <ExternalLink :size="12" />
-              <span>View</span>
-            </a>
-            <button
-              type="button"
-              class="clear-file-btn"
-              @click="clearFile"
-              title="Remove document"
-            >
-              ×
-            </button>
-          </div>
+        <div class="docs-grid">
+          <div
+            v-for="slotDef in DOCUMENT_SLOTS"
+            :key="slotDef.key"
+            class="doc-slot-card"
+            :class="{ 'slot-filled': !!docsBySlot[slotDef.key] }"
+          >
+            <div class="slot-top">
+              <div class="slot-title-wrap">
+                <FileText :size="14" class="slot-icon" />
+                <strong>{{ slotDef.label }}</strong>
+              </div>
+              <span v-if="docsBySlot[slotDef.key]" class="slot-status-pill">Uploaded</span>
+              <span v-else class="slot-status-empty">Empty</span>
+            </div>
 
-          <div v-if="uploadError" class="upload-error-msg">
-            ⚠️ {{ uploadError }}
+            <div v-if="slotUploading[slotDef.key]" class="slot-uploading">
+              <Loader2 :size="14" class="spin" />
+              <span>Compressing & uploading...</span>
+            </div>
+
+            <template v-else-if="docsBySlot[slotDef.key]">
+              <div class="slot-file-meta">
+                <span class="slot-filename" :title="docsBySlot[slotDef.key]!.fileName">
+                  {{ docsBySlot[slotDef.key]!.fileName }}
+                </span>
+                <small v-if="docsBySlot[slotDef.key]!.size" class="slot-size">
+                  {{ formatBytes(docsBySlot[slotDef.key]!.size) }}
+                </small>
+              </div>
+              <small v-if="slotNotes[slotDef.key]" class="slot-note">{{ slotNotes[slotDef.key] }}</small>
+
+              <div class="slot-actions">
+                <button
+                  type="button"
+                  class="slot-btn slot-btn-primary"
+                  @click="viewSlotDoc(slotDef.key)"
+                >
+                  <ExternalLink :size="12" />
+                  <span>View</span>
+                </button>
+
+                <label class="slot-btn slot-btn-light" title="Replace file">
+                  <Upload :size="12" />
+                  <span>Replace</span>
+                  <input
+                    type="file"
+                    class="hidden-file-input"
+                    accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
+                    @change="(e) => handleSlotFileChange(e, slotDef.key)"
+                  />
+                </label>
+
+                <button
+                  v-if="slotDef.key === 'agreement'"
+                  type="button"
+                  class="slot-btn slot-btn-light"
+                  title="Move current agreement to Previous Agreement slot"
+                  @click="archiveToPrevious"
+                >
+                  <Archive :size="12" />
+                  <span>→ Prev</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="slot-btn slot-btn-danger"
+                  title="Remove document"
+                  @click="removeSlotDoc(slotDef.key)"
+                >
+                  <Trash2 :size="12" />
+                </button>
+              </div>
+            </template>
+
+            <template v-else>
+              <small class="slot-hint">{{ slotDef.hint }}</small>
+              <label class="slot-upload-drop">
+                <Upload :size="14" />
+                <span>Upload file</span>
+                <input
+                  type="file"
+                  class="hidden-file-input"
+                  accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
+                  @change="(e) => handleSlotFileChange(e, slotDef.key)"
+                />
+              </label>
+            </template>
+
+            <div v-if="slotErrors[slotDef.key]" class="upload-error-msg">
+              ⚠️ {{ slotErrors[slotDef.key] }}
+            </div>
           </div>
         </div>
-        <small class="hint-text">
-          Stored securely in Supabase Storage. Clicking 'View' opens the verified cloud document in a new tab.
-        </small>
       </div>
 
       <!-- Live Calculation Banner -->
@@ -291,6 +351,9 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
 import { useLeaseStore } from '../stores/leaseStore';
+import { ApiClient } from '../api/client';
+import { DOCUMENT_SLOTS, DocumentSlotKey, LeaseDocument } from '../types';
+import { compressImageIfNeeded, formatBytes } from '../utils/imageCompress';
 import Modal from './Modal.vue';
 import DateInputDMY from './DateInputDMY.vue';
 import {
@@ -299,15 +362,35 @@ import {
   getLeaseStatus,
   getTodayISO
 } from '../utils/formatters';
-import { Paperclip, Info, Loader2, ExternalLink } from 'lucide-vue-next';
+import { Info, Loader2, ExternalLink, FileText, Upload, Trash2, Archive } from 'lucide-vue-next';
 
 const store = useLeaseStore();
 
 const isEditing = computed(() => !!store.editingLease);
-const fileName = ref('');
-const fileUrl = ref<string | null>(null);
-const isUploading = ref(false);
-const uploadError = ref('');
+
+function emptySlotRecord<T>(val: T): Record<DocumentSlotKey, T> {
+  return {
+    agreement: val,
+    aadhaar: val,
+    pan: val,
+    trade_license: val,
+    previous_agreement: val,
+    misc: val
+  };
+}
+
+const docsBySlot = ref<Record<DocumentSlotKey, LeaseDocument | null>>(emptySlotRecord(null));
+const slotUploading = ref<Record<DocumentSlotKey, boolean>>(emptySlotRecord(false));
+const slotErrors = ref<Record<DocumentSlotKey, string>>(emptySlotRecord(''));
+const slotNotes = ref<Record<DocumentSlotKey, string>>(emptySlotRecord(''));
+
+const uploadedDocsCount = computed(() =>
+  Object.values(docsBySlot.value).filter(Boolean).length
+);
+
+const isAnyUploading = computed(() =>
+  Object.values(slotUploading.value).some(Boolean)
+);
 
 const form = ref({
   property_id: '',
@@ -329,8 +412,10 @@ const form = ref({
 watch(
   () => store.isLeaseModalOpen,
   (open) => {
-    uploadError.value = '';
-    isUploading.value = false;
+    slotErrors.value = emptySlotRecord('');
+    slotNotes.value = emptySlotRecord('');
+    slotUploading.value = emptySlotRecord(false);
+    docsBySlot.value = emptySlotRecord(null);
     if (open) {
       if (store.editingLease) {
         const l = store.editingLease;
@@ -350,8 +435,24 @@ watch(
           due_day: l.due_day,
           manual_status: l.manual_status || null
         };
-        fileName.value = l.document_name || '';
-        fileUrl.value = l.document_url || null;
+        const loadedDocs = Array.isArray(l.documents) ? l.documents : [];
+        if (loadedDocs.length > 0) {
+          for (const d of loadedDocs) {
+            if (d?.slot && d.slot in docsBySlot.value) {
+              docsBySlot.value[d.slot] = { ...d };
+            }
+          }
+        } else if (l.document_name && l.document_url) {
+          // Backward compatibility for legacy single-document leases
+          docsBySlot.value.agreement = {
+            slot: 'agreement',
+            label: 'Agreement PDF',
+            fileName: l.document_name,
+            key: l.document_url,
+            url: l.document_url,
+            storage: /^https?:\/\//i.test(l.document_url) ? 'supabase' : (l.document_url.startsWith('data:') ? 'local' : 'r2')
+          };
+        }
       } else {
         // Default 1-year from today
         const start = new Date();
@@ -374,8 +475,6 @@ watch(
           due_day: 1,
           manual_status: null
         };
-        fileName.value = '';
-        fileUrl.value = null;
       }
     }
   }
@@ -416,32 +515,79 @@ const previewBadgeClass = computed(() => {
   return 'badge-active';
 });
 
-async function handleFileChange(e: Event) {
+async function handleSlotFileChange(e: Event, slot: DocumentSlotKey) {
   const target = e.target as HTMLInputElement;
-  const file = target.files?.[0];
-  if (!file) return;
+  const rawFile = target.files?.[0];
+  if (!rawFile) return;
 
-  uploadError.value = '';
-  isUploading.value = true;
-  fileName.value = file.name;
+  slotErrors.value[slot] = '';
+  slotNotes.value[slot] = '';
+  slotUploading.value[slot] = true;
 
   try {
-    const res = await store.uploadDocument(file);
-    fileUrl.value = res.url;
+    const { file, compressed, originalBytes, finalBytes } = await compressImageIfNeeded(rawFile);
+
+    if (file.size > 5 * 1024 * 1024) {
+      throw new Error(`File is ${formatBytes(file.size)}. Maximum allowed size is 5 MB.`);
+    }
+
+    const existing = docsBySlot.value[slot];
+    // Only auto-delete old key on server immediately if replacing a draft upload not yet saved on an existing lease
+    const isSavedOnLease = (store.editingLease?.documents || []).some((d) => d.key === existing?.key);
+    const replaceKey = existing?.key && !isSavedOnLease ? existing.key : undefined;
+
+    const uploaded = await store.uploadDocument(file, slot, replaceKey);
+    docsBySlot.value[slot] = uploaded;
+    if (compressed) {
+      slotNotes.value[slot] = `Auto-compressed: ${formatBytes(originalBytes)} → ${formatBytes(finalBytes)}`;
+    }
   } catch (err: any) {
-    console.error('File upload error:', err);
-    uploadError.value = err.message || 'File upload failed';
+    slotErrors.value[slot] = err.message || 'Upload failed';
   } finally {
-    isUploading.value = false;
+    slotUploading.value[slot] = false;
+    target.value = '';
   }
 }
 
-function clearFile() {
-  fileName.value = '';
-  fileUrl.value = null;
-  uploadError.value = '';
-  const input = document.getElementById('documentFile') as HTMLInputElement;
-  if (input) input.value = '';
+async function viewSlotDoc(slot: DocumentSlotKey) {
+  const doc = docsBySlot.value[slot];
+  if (!doc) return;
+  try {
+    const viewUrl = await ApiClient.getDocumentViewUrl(doc);
+    if (viewUrl.startsWith('data:')) {
+      const win = window.open();
+      if (win) {
+        win.document.write(`<iframe src="${viewUrl}" frameborder="0" style="border:0;width:100%;height:100%;" allowfullscreen></iframe>`);
+      }
+    } else {
+      window.open(viewUrl, '_blank', 'noopener,noreferrer');
+    }
+  } catch (err: any) {
+    slotErrors.value[slot] = err.message || 'Could not open document';
+  }
+}
+
+function archiveToPrevious() {
+  const current = docsBySlot.value.agreement;
+  if (!current) return;
+  if (docsBySlot.value.previous_agreement) {
+    const ok = confirm('Replace the existing Previous Agreement with the current Agreement?');
+    if (!ok) return;
+  }
+  docsBySlot.value.previous_agreement = {
+    ...current,
+    slot: 'previous_agreement',
+    label: 'Previous Agreement'
+  };
+  docsBySlot.value.agreement = null;
+  slotNotes.value.previous_agreement = 'Moved from Agreement PDF (old file cleans up on Save)';
+  slotNotes.value.agreement = '';
+}
+
+function removeSlotDoc(slot: DocumentSlotKey) {
+  docsBySlot.value[slot] = null;
+  slotErrors.value[slot] = '';
+  slotNotes.value[slot] = '';
 }
 
 async function handleSubmit() {
@@ -455,16 +601,20 @@ async function handleSubmit() {
     return;
   }
 
-  if (isUploading.value) {
-    alert('Please wait for the document upload to finish.');
+  if (isAnyUploading.value) {
+    alert('Please wait for document uploads to finish.');
     return;
   }
+
+  const docsList = Object.values(docsBySlot.value).filter((d): d is LeaseDocument => Boolean(d));
+  const primaryDoc = docsBySlot.value.agreement || docsList[0] || null;
 
   await store.saveLease({
     id: store.editingLease?.id,
     ...form.value,
-    document_name: fileName.value || null,
-    document_url: fileUrl.value || null
+    documents: docsList,
+    document_name: primaryDoc?.fileName || null,
+    document_url: primaryDoc?.key || primaryDoc?.url || null
   });
 }
 </script>
@@ -569,23 +719,206 @@ async function handleSubmit() {
   margin-top: 2px;
 }
 
-/* File Upload Box */
-.file-upload-box {
+/* 6-Slot Document Vault */
+.docs-section {
+  background: #f8fafc;
+  border: 1px solid var(--border-light, #e2e8f0);
+  border-radius: var(--radius-md, 10px);
+  padding: 14px;
+}
+
+.docs-section-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.docs-security-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--emerald-text, #059669);
+  background: var(--emerald-bg, #ecfdf5);
+  border: 1px solid var(--emerald-border, #a7f3d0);
+  padding: 3px 9px;
+  border-radius: 9999px;
+  white-space: nowrap;
+}
+
+.docs-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.doc-slot-card {
+  background: #ffffff;
+  border: 1.5px dashed #cbd5e1;
+  border-radius: 8px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
+  gap: 7px;
+  transition: border-color 0.15s ease;
+}
+
+.doc-slot-card.slot-filled {
+  border-style: solid;
+  border-color: var(--primary-border, #bfdbfe);
+  background: #fbfdff;
+}
+
+.slot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.slot-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-main, #0f172a);
+}
+
+.slot-icon {
+  color: var(--primary, #2563eb);
+  flex-shrink: 0;
+}
+
+.slot-status-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--emerald-text, #059669);
+  background: var(--emerald-bg, #ecfdf5);
+  padding: 1px 7px;
+  border-radius: 9999px;
+}
+
+.slot-status-empty {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-subtle, #94a3b8);
+}
+
+.slot-hint {
+  font-size: 11px;
+  color: var(--text-muted, #64748b);
+}
+
+.slot-upload-drop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.slot-upload-drop:hover {
+  background: var(--primary-subtle, #eff6ff);
+  color: var(--primary, #2563eb);
+}
+
+.hidden-file-input {
+  display: none;
+}
+
+.slot-uploading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--primary, #2563eb);
+  font-weight: 500;
+  padding: 6px 0;
+}
+
+.slot-file-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
 }
 
-.upload-indicator {
+.slot-filename {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main, #0f172a);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slot-size {
+  font-size: 11px;
+  color: var(--text-muted, #64748b);
+  white-space: nowrap;
+}
+
+.slot-note {
+  font-size: 10.5px;
+  color: var(--emerald-text, #059669);
+  font-weight: 600;
+}
+
+.slot-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  color: var(--primary, #2563eb);
-  font-size: 13px;
-  font-weight: 500;
-  padding: 8px 12px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.slot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  font-family: var(--font-sans);
+}
+
+.slot-btn-primary {
   background: var(--primary-subtle, #eff6ff);
-  border-radius: var(--radius-md, 6px);
+  color: var(--primary, #2563eb);
+  border-color: var(--primary-border, #bfdbfe);
+}
+.slot-btn-primary:hover {
+  background: var(--primary, #2563eb);
+  color: #ffffff;
+}
+
+.slot-btn-light {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: #e2e8f0;
+}
+.slot-btn-light:hover {
+  background: #e2e8f0;
+}
+
+.slot-btn-danger {
+  background: #fff1f2;
+  color: var(--rose-text, #e11d48);
+  border-color: #fecdd3;
+  margin-left: auto;
+}
+.slot-btn-danger:hover {
+  background: #fecdd3;
 }
 
 .spin {
@@ -597,62 +930,9 @@ async function handleSubmit() {
   to { transform: rotate(360deg); }
 }
 
-.selected-file-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  background: var(--primary-subtle, #eff6ff);
-  color: var(--primary, #2563eb);
-  border: 1px solid var(--primary-border, #bfdbfe);
-  padding: 6px 12px;
-  border-radius: var(--radius-md, 6px);
-  font-size: 13px;
-  font-weight: 500;
-  width: fit-content;
-  max-width: 100%;
-}
-
-.file-name-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 200px;
-}
-
-.view-link-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  background: #ffffff;
-  color: var(--primary, #2563eb);
-  border: 1px solid var(--primary-border, #bfdbfe);
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 11.5px;
-  font-weight: 600;
-  text-decoration: none;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.view-link-btn:hover {
-  background: var(--primary, #2563eb);
-  color: #ffffff;
-}
-
-.clear-file-btn {
-  background: none;
-  border: none;
-  color: var(--primary, #2563eb);
-  font-size: 18px;
-  cursor: pointer;
-  line-height: 1;
-  padding: 0 4px;
-}
-
 .upload-error-msg {
   color: #ef4444;
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 500;
 }
 
@@ -701,12 +981,12 @@ async function handleSubmit() {
     grid-template-columns: 1fr;
     gap: 14px;
   }
+  .docs-grid {
+    grid-template-columns: 1fr;
+  }
   .calc-body {
     flex-direction: column;
     gap: 8px;
-  }
-  .file-name-text {
-    max-width: 140px;
   }
 }
 </style>

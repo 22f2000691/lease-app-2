@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import { Property, Lease, RentRecord, DashboardSummary } from '../types';
+import { Property, Lease, DocumentSlotKey, RentRecord, DashboardSummary } from '../types';
 import { ApiClient } from '../api/client';
 import { getCurrentMonthISO } from '../utils/formatters';
 import { useNotificationStore } from './notificationStore';
@@ -282,8 +282,8 @@ export const useLeaseStore = defineStore('leases', () => {
     ]);
   }
 
-  async function uploadDocument(file: File) {
-    return await ApiClient.uploadDocument(file);
+  async function uploadDocument(file: File, slot: DocumentSlotKey = 'agreement', replaceKey?: string) {
+    return await ApiClient.uploadDocument(file, slot, replaceKey);
   }
 
   return {

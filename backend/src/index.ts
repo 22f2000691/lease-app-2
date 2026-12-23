@@ -12,6 +12,7 @@ import renewalsRoute from './routes/renewals';
 import authRoute from './routes/auth';
 import tenantRoute from './routes/tenant';
 import uploadRoute from './routes/upload';
+import backupRoute from './routes/backup';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -53,6 +54,7 @@ app.route('/api/renewals', renewalsRoute);
 app.route('/api/auth', authRoute);
 app.route('/api/tenant', tenantRoute);
 app.route('/api/upload', uploadRoute);
+app.route('/api/backup', backupRoute);
 
 // 404 Not Found Handler
 app.notFound((c) => {

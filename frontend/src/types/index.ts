@@ -20,6 +20,35 @@ export interface Property {
   updated_at?: string;
 }
 
+export type DocumentSlotKey =
+  | 'agreement'
+  | 'aadhaar'
+  | 'pan'
+  | 'trade_license'
+  | 'previous_agreement'
+  | 'misc';
+
+export interface LeaseDocument {
+  slot: DocumentSlotKey;
+  label: string;
+  fileName: string;
+  key: string;
+  size?: number;
+  contentType?: string;
+  storage?: 'r2' | 'supabase' | 'local';
+  url?: string;
+  uploadedAt?: string;
+}
+
+export const DOCUMENT_SLOTS: Array<{ key: DocumentSlotKey; label: string; hint: string }> = [
+  { key: 'agreement', label: 'Agreement PDF', hint: 'Current signed lease agreement' },
+  { key: 'aadhaar', label: 'Aadhaar PDF', hint: 'Tenant Aadhaar card (PDF/Image)' },
+  { key: 'pan', label: 'PAN Card', hint: 'Tenant PAN card (PDF/Image)' },
+  { key: 'trade_license', label: 'Trade License', hint: 'Municipal / shop trade license' },
+  { key: 'previous_agreement', label: 'Previous Agreement', hint: 'Prior term lease deed' },
+  { key: 'misc', label: 'Misc', hint: 'GST, NOC, or other supporting doc' }
+];
+
 export interface Lease {
   id: string;
   property_id: string;
@@ -39,6 +68,7 @@ export interface Lease {
   manual_status?: string | null;
   document_name?: string | null;
   document_url?: string | null;
+  documents?: LeaseDocument[] | null;
   created_at?: string;
   updated_at?: string;
   // Computed

@@ -4,6 +4,7 @@ import PropertiesView from '../views/PropertiesView.vue';
 import LeasesView from '../views/LeasesView.vue';
 import RentCollectionView from '../views/RentCollectionView.vue';
 import RenewalsView from '../views/RenewalsView.vue';
+import BackupView from '../views/BackupView.vue';
 import LoginView from '../views/LoginView.vue';
 import RegisterView from '../views/RegisterView.vue';
 import ForgotPasswordView from '../views/ForgotPasswordView.vue';
@@ -121,6 +122,17 @@ const routes: RouteRecordRaw[] = [
       role: 'landlord',
       title: 'Upcoming Renewals',
       subtitle: 'Automatic 90-day alerts for expiring commercial tenant leases.'
+    }
+  },
+  {
+    path: '/backup',
+    name: 'Backup',
+    component: BackupView,
+    meta: {
+      requiresAuth: true,
+      role: 'landlord',
+      title: 'Backup & Storage',
+      subtitle: 'Monitor Cloudflare R2 storage usage, download backups, or restore your data.'
     }
   },
   {
