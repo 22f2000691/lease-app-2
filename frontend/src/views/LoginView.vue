@@ -26,7 +26,10 @@
 
       <form @submit.prevent="handleSubmit" class="auth-form">
         <div class="form-group">
-          <label for="email">Email Address</label>
+          <div class="label-row">
+            <label for="email">Email Address (User ID)</label>
+            <router-link to="/forgot-password?tab=email" class="forgot-link">Forgot User ID?</router-link>
+          </div>
           <input
             id="email"
             v-model="email"
@@ -38,7 +41,10 @@
         </div>
 
         <div class="form-group">
-          <label for="password">Password</label>
+          <div class="label-row">
+            <label for="password">Password</label>
+            <router-link to="/forgot-password" class="forgot-link">Forgot password?</router-link>
+          </div>
           <input
             id="password"
             v-model="password"
@@ -206,6 +212,25 @@ function handleDemo(role: 'landlord' | 'tenant') {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.forgot-link {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.forgot-link:hover {
+  text-decoration: underline;
 }
 
 .submit-btn {

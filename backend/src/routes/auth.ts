@@ -240,6 +240,178 @@ authRoute.post('/login', async (c) => {
   }
 });
 
+// Helper: mask email address for safe account lookup hints (e.g. ah*****l@gmail.com)
+function maskEmail(email: string): string {
+  const [local, domain] = email.split('@');
+  if (!local || !domain) return '***';
+  const maskedLocal =
+    local.length <= 2
+      ? `${local[0]}*`
+      : local.length === 3
+        ? `${local[0]}*${local[2]}`
+        : `${local.slice(0, 2)}${'*'.repeat(Math.min(local.length - 3, 5))}${local.slice(-1)}`;
+  return `${maskedLocal}@${domain}`;
+}
+
+function normalizeDigits(value: string): string {
+  return (value || '').replace(/\D/g, '');
+}
+
+// POST /api/auth/forgot-password
+authRoute.post('/forgot-password', async (c) => {
+  try {
+    const body = await c.req.json();
+    const { email, redirectTo } = body;
+
+    if (!email || typeof email !== 'string' || !email.trim().includes('@')) {
+      return c.json({ success: false, error: 'Please enter a valid email address' }, 400);
+    }
+
+    let safeRedirectTo: string | undefined;
+    if (redirectTo && typeof redirectTo === 'string') {
+      try {
+        const parsed = new URL(redirectTo);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          safeRedirectTo = parsed.toString();
+        }
+      } catch {
+        // Ignore invalid redirect URL
+      }
+    }
+
+    const supabase = getSupabaseClient(c.env);
+    const { error } = await supabase.auth.resetPasswordForEmail(
+      email.trim().toLowerCase(),
+      safeRedirectTo ? { redirectTo: safeRedirectTo } : undefined
+    );
+
+    if (error) {
+      const msg = error.message || '';
+      if (msg.toLowerCase().includes('rate limit') || error.status === 429) {
+        return c.json(
+          { success: false, error: 'Too many reset requests. Please wait a few minutes and try again.' },
+          429
+        );
+      }
+      if (msg.toLowerCase().includes('redirect')) {
+        return c.json(
+          { success: false, error: 'Password reset redirect URL is not allowed in Supabase settings.' },
+          400
+        );
+      }
+      console.warn('resetPasswordForEmail note:', msg);
+      // Do not leak whether email exists; return generic error only on email delivery outage
+      if (msg.toLowerCase().includes('smtp') || msg.toLowerCase().includes('email') && msg.toLowerCase().includes('send')) {
+        return c.json(
+          { success: false, error: 'Unable to send reset email right now. Please try again later.' },
+          500
+        );
+      }
+    }
+
+    return c.json({
+      success: true,
+      message: 'If an account exists with that email, a password reset link has been sent. Please check your inbox and spam folder.'
+    });
+  } catch (err: any) {
+    return c.json({ success: false, error: err.message || 'Failed to request password reset' }, 500);
+  }
+});
+
+// POST /api/auth/reset-password
+authRoute.post('/reset-password', async (c) => {
+  try {
+    const authHeader = c.req.header('Authorization');
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return c.json({ success: false, error: 'Recovery token is required. Please use the link from your email.' }, 401);
+    }
+
+    const token = authHeader.substring(7).trim();
+    const body = await c.req.json();
+    const { password } = body;
+
+    if (!password || typeof password !== 'string' || password.length < 6) {
+      return c.json({ success: false, error: 'New password must be at least 6 characters long' }, 400);
+    }
+
+    const supabase = getSupabaseClient(c.env);
+    const { data: { user }, error: userErr } = await supabase.auth.getUser(token);
+
+    if (userErr || !user) {
+      return c.json(
+        { success: false, error: 'This password reset link is invalid or has expired. Please request a new one.' },
+        401
+      );
+    }
+
+    const { error: updateErr } = await supabase.auth.admin.updateUserById(user.id, { password });
+    if (updateErr) {
+      return c.json({ success: false, error: updateErr.message || 'Failed to update password' }, 400);
+    }
+
+    return c.json({
+      success: true,
+      message: 'Password updated successfully! You can now sign in with your new password.'
+    });
+  } catch (err: any) {
+    return c.json({ success: false, error: err.message || 'Failed to reset password' }, 500);
+  }
+});
+
+// POST /api/auth/find-account (Forgot Login Email / User ID)
+authRoute.post('/find-account', async (c) => {
+  try {
+    const body = await c.req.json();
+    const { phone } = body;
+
+    const queryDigits = normalizeDigits(typeof phone === 'string' ? phone : '');
+    if (queryDigits.length < 7) {
+      return c.json({ success: false, error: 'Please enter a valid phone number (at least 7 digits)' }, 400);
+    }
+
+    const supabase = getSupabaseClient(c.env);
+    const { data: profiles, error } = await supabase
+      .from('profiles')
+      .select('email, phone, role')
+      .not('phone', 'is', null);
+
+    if (error) {
+      return c.json({ success: false, error: error.message }, 500);
+    }
+
+    const matches = (profiles || [])
+      .filter((p: any) => {
+        const storedDigits = normalizeDigits(p.phone || '');
+        if (!storedDigits) return false;
+        if (storedDigits === queryDigits) return true;
+        if (storedDigits.length >= 10 && queryDigits.length >= 10) {
+          return storedDigits.slice(-10) === queryDigits.slice(-10);
+        }
+        return false;
+      })
+      .map((p: any) => ({
+        masked_email: maskEmail(p.email),
+        role: p.role
+      }));
+
+    if (matches.length === 0) {
+      return c.json({
+        success: true,
+        data: { matches: [] },
+        message: 'No account found linked to that phone number. Try checking your email inbox for LeaseTracker messages, or contact your property administrator.'
+      });
+    }
+
+    return c.json({
+      success: true,
+      data: { matches },
+      message: `Found ${matches.length} account(s) linked to this phone number.`
+    });
+  } catch (err: any) {
+    return c.json({ success: false, error: err.message || 'Failed to look up account' }, 500);
+  }
+});
+
 // GET /api/auth/me
 authRoute.get('/me', authMiddleware, async (c) => {
   const profile = c.get('profile');

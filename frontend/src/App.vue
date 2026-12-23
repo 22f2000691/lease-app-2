@@ -42,7 +42,7 @@ const store = useLeaseStore();
 const authStore = useAuthStore();
 
 const isAuthRoute = computed(() => {
-  return route.name === 'login' || route.name === 'register' || route.meta.guestOnly === true;
+  return route.name === 'login' || route.name === 'register' || route.meta.guestOnly === true || route.meta.isAuthLayout === true;
 });
 
 onMounted(async () => {

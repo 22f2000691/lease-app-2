@@ -6,6 +6,8 @@ import RentCollectionView from '../views/RentCollectionView.vue';
 import RenewalsView from '../views/RenewalsView.vue';
 import LoginView from '../views/LoginView.vue';
 import RegisterView from '../views/RegisterView.vue';
+import ForgotPasswordView from '../views/ForgotPasswordView.vue';
+import ResetPasswordView from '../views/ResetPasswordView.vue';
 import TenantPortalView from '../views/TenantPortalView.vue';
 
 const routes: RouteRecordRaw[] = [
@@ -28,6 +30,27 @@ const routes: RouteRecordRaw[] = [
       guestOnly: true,
       title: 'Create Account',
       subtitle: 'Join as a Landlord or Commercial Tenant'
+    }
+  },
+  {
+    path: '/forgot-password',
+    name: 'ForgotPassword',
+    component: ForgotPasswordView,
+    meta: {
+      guestOnly: true,
+      isAuthLayout: true,
+      title: 'Recover Account',
+      subtitle: 'Reset your password or find your login email'
+    }
+  },
+  {
+    path: '/reset-password',
+    name: 'ResetPassword',
+    component: ResetPasswordView,
+    meta: {
+      isAuthLayout: true,
+      title: 'Set New Password',
+      subtitle: 'Choose a new password for your account'
     }
   },
 

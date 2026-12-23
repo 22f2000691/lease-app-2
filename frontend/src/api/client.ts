@@ -519,6 +519,46 @@ export const ApiClient = {
     return raw ? JSON.parse(raw) : null;
   },
 
+  async forgotPassword(email: string): Promise<{ message: string }> {
+    const redirectTo = `${window.location.origin}/reset-password`;
+    const res = await fetch(getApiUrl('/api/auth/forgot-password'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, redirectTo })
+    });
+    const json = await res.json();
+    if (!json.success) throw new Error(json.error || 'Failed to send password reset email');
+    return { message: json.message };
+  },
+
+  async resetPassword(accessToken: string, password: string): Promise<{ message: string }> {
+    const res = await fetch(getApiUrl('/api/auth/reset-password'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`
+      },
+      body: JSON.stringify({ password })
+    });
+    const json = await res.json();
+    if (!json.success) throw new Error(json.error || 'Failed to reset password');
+    return { message: json.message };
+  },
+
+  async findAccountByPhone(phone: string): Promise<{ matches: Array<{ masked_email: string; role: string }>; message: string }> {
+    const res = await fetch(getApiUrl('/api/auth/find-account'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone })
+    });
+    const json = await res.json();
+    if (!json.success) throw new Error(json.error || 'Failed to look up account');
+    return {
+      matches: json.data?.matches || [],
+      message: json.message
+    };
+  },
+
   // ================= TENANT PORTAL =================
   async getTenantDashboard(): Promise<TenantDashboardData> {
     if (currentMode === 'live') {
