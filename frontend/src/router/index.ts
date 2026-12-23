@@ -120,7 +120,7 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: true,
       role: 'landlord',
       title: 'Upcoming Renewals',
-      subtitle: 'Automatic 60-day alerts for expiring commercial tenant leases.'
+      subtitle: 'Automatic 90-day alerts for expiring commercial tenant leases.'
     }
   },
   {

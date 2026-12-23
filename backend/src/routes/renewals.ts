@@ -9,7 +9,7 @@ const renewalsRoute = new Hono<{ Bindings: Env; Variables: AuthContext }>();
 // All renewals operations require authenticated landlord
 renewalsRoute.use('*', authMiddleware);
 
-// GET /api/renewals - List all leases with renewals due (within 60 days) for this landlord
+// GET /api/renewals - List all leases with renewals due (within 90 days) for this landlord
 renewalsRoute.get('/', async (c) => {
   try {
     const user = c.get('user');

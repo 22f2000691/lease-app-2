@@ -53,7 +53,7 @@ export function calculateCurrentRent(
 }
 
 /**
- * Determines lease status: 'Active', 'Renewal Due' (within 60 days of end date), or 'Expired'.
+ * Determines lease status: 'Active', 'Renewal Due' (within 90 days of end date), or 'Expired'.
  */
 export function getLeaseStatus(lease: { manual_status?: string | null; end_date: string }): { status: 'Active' | 'Renewal Due' | 'Expired'; daysRemaining: number } {
   const today = getTodayISO();
@@ -69,7 +69,7 @@ export function getLeaseStatus(lease: { manual_status?: string | null; end_date:
   if (daysRemaining < 0) {
     return { status: 'Expired', daysRemaining };
   }
-  if (daysRemaining <= 60) {
+  if (daysRemaining <= 90) {
     return { status: 'Renewal Due', daysRemaining };
   }
   return { status: 'Active', daysRemaining };

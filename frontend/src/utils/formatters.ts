@@ -22,6 +22,33 @@ export function formatDate(dateStr: string | undefined | null): string {
   }
 }
 
+export function isoToDMY(iso: string | undefined | null): string {
+  if (!iso) return '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
+  if (!match) return '';
+  const [, yyyy, mm, dd] = match;
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+export function dmyToISO(dmy: string | undefined | null): string | null {
+  if (!dmy) return null;
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(dmy.trim());
+  if (!match) return null;
+  const dd = parseInt(match[1], 10);
+  const mm = parseInt(match[2], 10);
+  const yyyy = parseInt(match[3], 10);
+  if (mm < 1 || mm > 12 || dd < 1 || dd > 31 || yyyy < 1900 || yyyy > 2100) return null;
+  const testDate = new Date(Date.UTC(yyyy, mm - 1, dd));
+  if (
+    testDate.getUTCFullYear() !== yyyy ||
+    testDate.getUTCMonth() !== mm - 1 ||
+    testDate.getUTCDate() !== dd
+  ) {
+    return null;
+  }
+  return `${String(yyyy).padStart(4, '0')}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+}
+
 export function getTodayISO(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -85,7 +112,7 @@ export function getLeaseStatus(lease: { manual_status?: string | null; end_date:
   if (daysRemaining < 0) {
     return { status: 'Expired', daysRemaining };
   }
-  if (daysRemaining <= 60) {
+  if (daysRemaining <= 90) {
     return { status: 'Renewal Due', daysRemaining };
   }
   return { status: 'Active', daysRemaining };

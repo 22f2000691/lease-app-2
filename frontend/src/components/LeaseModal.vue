@@ -84,23 +84,19 @@
 
       <!-- Dates -->
       <div class="form-group">
-        <label for="startDate">Lease Start Date *</label>
-        <input
+        <label for="startDate">Lease Start Date (dd/mm/yyyy) *</label>
+        <DateInputDMY
           id="startDate"
           v-model="form.start_date"
-          type="date"
-          class="input-control"
           required
         />
       </div>
 
       <div class="form-group">
-        <label for="endDate">Lease End Date *</label>
-        <input
+        <label for="endDate">Lease End Date (dd/mm/yyyy) *</label>
+        <DateInputDMY
           id="endDate"
           v-model="form.end_date"
-          type="date"
-          class="input-control"
           required
         />
       </div>
@@ -296,6 +292,7 @@
 import { ref, computed, watch } from 'vue';
 import { useLeaseStore } from '../stores/leaseStore';
 import Modal from './Modal.vue';
+import DateInputDMY from './DateInputDMY.vue';
 import {
   formatMoney,
   calculateCurrentRent,
@@ -448,6 +445,11 @@ function clearFile() {
 }
 
 async function handleSubmit() {
+  if (!form.value.start_date || !form.value.end_date) {
+    alert('Please enter valid lease start and end dates in dd/mm/yyyy format.');
+    return;
+  }
+
   if (new Date(form.value.end_date) <= new Date(form.value.start_date)) {
     alert('Rental end date must be strictly after the start date.');
     return;
