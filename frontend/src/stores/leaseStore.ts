@@ -11,9 +11,14 @@ export const useLeaseStore = defineStore('leases', () => {
   const properties = ref<Property[]>([]);
   const leases = ref<Lease[]>([]);
   const rents = ref<RentRecord[]>([]);
+  const rangeRents = ref<RentRecord[]>([]);
   const dashboard = ref<DashboardSummary | null>(null);
 
-  const selectedMonth = ref<string>(getCurrentMonthISO());
+  const currentMonth = getCurrentMonthISO();
+  const selectedMonth = ref<string>(currentMonth);
+  const rentViewMode = ref<'single' | 'range'>('single');
+  const rangeFrom = ref<string>(`${currentMonth.slice(0, 4)}-01`);
+  const rangeTo = ref<string>(currentMonth);
   const leaseSearch = ref<string>('');
   const leaseStatusFilter = ref<string>('');
 
@@ -195,12 +200,46 @@ export const useLeaseStore = defineStore('leases', () => {
     }
   }
 
+  async function loadRentsRange(from: string = rangeFrom.value, to: string = rangeTo.value) {
+    if (!from || !to || from > to) return;
+    loading.value.rents = true;
+    try {
+      rangeRents.value = await ApiClient.getRentsRange(from, to);
+    } catch (err: any) {
+      notify.addToast(`Failed to load duration report: ${err.message}`, 'error');
+    } finally {
+      loading.value.rents = false;
+    }
+  }
+
+  async function generateRangeRents() {
+    if (!rangeFrom.value || !rangeTo.value || rangeFrom.value > rangeTo.value) {
+      notify.addToast('Please select a valid start and end month', 'error');
+      return;
+    }
+    loading.value.action = true;
+    try {
+      const res = await ApiClient.generateRentsRange(rangeFrom.value, rangeTo.value);
+      notify.addToast(res.message, res.count > 0 ? 'success' : 'info');
+      await loadRentsRange(rangeFrom.value, rangeTo.value);
+      await loadRents(selectedMonth.value);
+      await loadDashboard();
+    } catch (err: any) {
+      notify.addToast(`Rent generation failed: ${err.message}`, 'error');
+    } finally {
+      loading.value.action = false;
+    }
+  }
+
   async function toggleRentStatus(rent: RentRecord) {
     const nextStatus = rent.status === 'Paid' ? 'Pending' : 'Paid';
     loading.value.action = true;
     try {
       await ApiClient.updateRentStatus(rent.id, nextStatus);
       notify.addToast(`Rent marked as ${nextStatus}`, 'success');
+      if (rentViewMode.value === 'range') {
+        await loadRentsRange(rangeFrom.value, rangeTo.value);
+      }
       await loadRents(selectedMonth.value);
       await loadDashboard();
     } catch (err: any) {
@@ -248,8 +287,12 @@ export const useLeaseStore = defineStore('leases', () => {
     properties,
     leases,
     rents,
+    rangeRents,
     dashboard,
     selectedMonth,
+    rentViewMode,
+    rangeFrom,
+    rangeTo,
     leaseSearch,
     leaseStatusFilter,
     apiMode,
@@ -270,7 +313,9 @@ export const useLeaseStore = defineStore('leases', () => {
     removeLease,
     uploadDocument,
     loadRents,
+    loadRentsRange,
     generateMonthlyRents,
+    generateRangeRents,
     toggleRentStatus,
     openAddProperty,
     openEditProperty,

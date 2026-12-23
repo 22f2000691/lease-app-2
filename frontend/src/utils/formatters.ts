@@ -57,6 +57,30 @@ export function getCurrentMonthISO(): string {
   return new Date().toISOString().slice(0, 7);
 }
 
+export function formatMonthLabel(monthStr: string | undefined | null): string {
+  if (!monthStr || !/^\d{4}-\d{2}$/.test(monthStr)) return monthStr || '-';
+  const [y, m] = monthStr.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1, 1));
+  return d.toLocaleDateString('en-IN', {
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC'
+  });
+}
+
+export function shiftMonthISO(monthStr: string, deltaMonths: number): string {
+  const [y, m] = monthStr.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + deltaMonths, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+export function countMonthsInclusive(from: string, to: string): number {
+  if (!/^\d{4}-\d{2}$/.test(from) || !/^\d{4}-\d{2}$/.test(to) || from > to) return 0;
+  const [fy, fm] = from.split('-').map(Number);
+  const [ty, tm] = to.split('-').map(Number);
+  return (ty - fy) * 12 + (tm - fm) + 1;
+}
+
 export function daysBetween(dateA: string, dateB: string): number {
   const d1 = new Date(dateA + 'T00:00:00Z');
   const d2 = new Date(dateB + 'T00:00:00Z');

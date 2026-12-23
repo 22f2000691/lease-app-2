@@ -370,6 +370,98 @@ export const ApiClient = {
     };
   },
 
+  async getRentsRange(from: string, to: string): Promise<RentRecord[]> {
+    if (currentMode === 'live') {
+      const params = new URLSearchParams({ from, to });
+      const res = await fetch(getApiUrl(`/api/rents?${params.toString()}`), {
+        headers: getAuthHeaders()
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error);
+      return json.data;
+    }
+
+    const leases = await this.getLeases();
+    const leaseMap = new Map(leases.map(l => [l.id, l]));
+    const today = getTodayISO();
+
+    const rents = localMock.getRents().filter(r => r.month >= from && r.month <= to);
+    return rents.map(r => {
+      let status = r.status;
+      if (status !== 'Paid' && r.due_date < today) {
+        status = 'Overdue';
+      }
+      return {
+        ...r,
+        status,
+        lease: leaseMap.get(r.lease_id)
+      };
+    }).sort((a, b) => a.month.localeCompare(b.month) || a.due_date.localeCompare(b.due_date));
+  },
+
+  async generateRentsRange(from: string, to: string): Promise<{ count: number; message: string }> {
+    if (currentMode === 'live') {
+      const res = await fetch(getApiUrl('/api/rents/generate-range'), {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ from, to })
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error);
+      return { count: json.generatedCount || 0, message: json.message };
+    }
+
+    const [fy, fm] = from.split('-').map(Number);
+    const [ty, tm] = to.split('-').map(Number);
+    const months: string[] = [];
+    let y = fy;
+    let m = fm;
+    while (y < ty || (y === ty && m <= tm)) {
+      months.push(`${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}`);
+      m++;
+      if (m > 12) {
+        m = 1;
+        y++;
+      }
+      if (months.length > 24) {
+        throw new Error('Custom duration cannot exceed 24 months');
+      }
+    }
+
+    const leases = localMock.getLeases();
+    const existingRents = localMock.getRents();
+    const existingKeys = new Set(existingRents.map(r => `${r.lease_id}::${r.month}`));
+
+    let generatedCount = 0;
+    for (const month of months) {
+      const targetDate = new Date(`${month}-15T00:00:00Z`);
+      for (const l of leases) {
+        const startMonth = l.start_date.slice(0, 7);
+        const endMonth = l.end_date.slice(0, 7);
+        if (month < startMonth || month > endMonth) continue;
+        if (existingKeys.has(`${l.id}::${month}`)) continue;
+
+        existingRents.push({
+          id: 'rent-' + Date.now() + Math.random().toString(36).substring(2, 6),
+          lease_id: l.id,
+          month,
+          amount: calculateCurrentRent(l, targetDate),
+          due_date: buildDueDate(month, l.due_day || 5),
+          status: 'Pending',
+          paid_date: null
+        });
+        existingKeys.add(`${l.id}::${month}`);
+        generatedCount++;
+      }
+    }
+
+    localMock.saveRents(existingRents);
+    return {
+      count: generatedCount,
+      message: `Generated ${generatedCount} missing rent invoice(s) for ${from} to ${to}`
+    };
+  },
+
   async updateRentStatus(id: string, status: 'Paid' | 'Pending'): Promise<RentRecord> {
     if (currentMode === 'live') {
       const res = await fetch(getApiUrl(`/api/rents/${id}/status`), {
