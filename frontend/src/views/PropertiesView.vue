@@ -38,11 +38,18 @@
               </td>
               <td>
                 <span class="active-leases-count">
-                  {{ countActiveLeases(p.id) }} Active
+                  {{ countOccupiedLeases(p.id) }} Occupied
+                </span>
+                <span v-if="countRenewalDue(p.id) > 0" class="renewal-mini-chip">
+                  {{ countRenewalDue(p.id) }} due
                 </span>
               </td>
               <td style="text-align: right;">
                 <div class="table-actions">
+                  <button class="btn btn-sm btn-outline-primary" @click="openTenants(p)">
+                    <Users :size="14" />
+                    <span>View Tenants</span>
+                  </button>
                   <button class="btn btn-sm btn-light" @click="store.openEditProperty(p)">
                     <Edit3 :size="14" />
                     <span>Edit</span>
@@ -78,9 +85,17 @@
 
           <div class="mpc-meta">
             <span class="active-leases-count">
-              {{ countActiveLeases(p.id) }} Active Leases
+              {{ countOccupiedLeases(p.id) }} Occupied
+            </span>
+            <span v-if="countRenewalDue(p.id) > 0" class="renewal-mini-chip">
+              {{ countRenewalDue(p.id) }} renewal due
             </span>
           </div>
+
+          <button class="btn btn-sm btn-outline-primary mpc-view-btn" @click="openTenants(p)">
+            <Users :size="14" />
+            <span>View Tenants & Summary</span>
+          </button>
 
           <div class="mpc-actions">
             <button class="btn btn-sm btn-light mpc-btn" @click="store.openEditProperty(p)">
@@ -99,15 +114,25 @@
         </div>
       </div>
     </div>
+
+    <PropertyTenantsModal
+      :is-open="isTenantsModalOpen"
+      :property="selectedProperty"
+      @close="isTenantsModalOpen = false"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { ref, onMounted } from 'vue';
 import { useLeaseStore } from '../stores/leaseStore';
-import { Building2, Plus, Edit3, Trash2 } from 'lucide-vue-next';
+import { Property } from '../types';
+import PropertyTenantsModal from '../components/PropertyTenantsModal.vue';
+import { Building2, Plus, Edit3, Trash2, Users } from 'lucide-vue-next';
 
 const store = useLeaseStore();
+const isTenantsModalOpen = ref(false);
+const selectedProperty = ref<Property | null>(null);
 
 onMounted(async () => {
   await store.loadProperties();
@@ -116,8 +141,21 @@ onMounted(async () => {
   }
 });
 
-function countActiveLeases(propertyId: string): number {
-  return store.leases.filter(l => l.property_id === propertyId && l.status === 'Active').length;
+function countOccupiedLeases(propertyId: string): number {
+  return store.leases.filter(
+    l => l.property_id === propertyId && (l.status === 'Active' || l.status === 'Renewal Due')
+  ).length;
+}
+
+function countRenewalDue(propertyId: string): number {
+  return store.leases.filter(
+    l => l.property_id === propertyId && l.status === 'Renewal Due'
+  ).length;
+}
+
+function openTenants(property: Property) {
+  selectedProperty.value = property;
+  isTenantsModalOpen.value = true;
 }
 </script>
 
@@ -178,6 +216,23 @@ function countActiveLeases(propertyId: string): number {
   font-weight: 600;
   color: var(--emerald-text);
   font-size: 13px;
+}
+
+.renewal-mini-chip {
+  display: inline-flex;
+  margin-left: 6px;
+  padding: 2px 8px;
+  background: var(--amber-bg);
+  color: var(--amber-text);
+  border: 1px solid var(--amber-border);
+  border-radius: var(--radius-full);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.mpc-view-btn {
+  width: 100%;
+  min-height: 40px;
 }
 
 .table-actions {

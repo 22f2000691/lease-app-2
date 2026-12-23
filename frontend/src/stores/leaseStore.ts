@@ -39,6 +39,7 @@ export const useLeaseStore = defineStore('leases', () => {
 
   const isLeaseModalOpen = ref<boolean>(false);
   const editingLease = ref<Lease | null>(null);
+  const defaultLeasePropertyId = ref<string>('');
 
   // Check connection status
   async function checkConnectivity() {
@@ -260,13 +261,15 @@ export const useLeaseStore = defineStore('leases', () => {
     isPropertyModalOpen.value = true;
   }
 
-  function openAddLease() {
+  function openAddLease(propertyId?: string) {
     editingLease.value = null;
+    defaultLeasePropertyId.value = propertyId || '';
     isLeaseModalOpen.value = true;
   }
 
   function openEditLease(l: Lease) {
     editingLease.value = l;
+    defaultLeasePropertyId.value = '';
     isLeaseModalOpen.value = true;
   }
 
@@ -302,6 +305,7 @@ export const useLeaseStore = defineStore('leases', () => {
     editingProperty,
     isLeaseModalOpen,
     editingLease,
+    defaultLeasePropertyId,
     checkConnectivity,
     setMode,
     loadDashboard,

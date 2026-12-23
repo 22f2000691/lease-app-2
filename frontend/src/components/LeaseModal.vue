@@ -359,7 +359,7 @@ watch(
         end.setFullYear(end.getFullYear() + 1);
 
         form.value = {
-          property_id: store.properties[0]?.id || '',
+          property_id: store.defaultLeasePropertyId || store.properties[0]?.id || '',
           shop_name: '',
           tenant_name: '',
           tenant_email: '',
